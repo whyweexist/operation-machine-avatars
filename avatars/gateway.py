@@ -4,7 +4,7 @@ from avatars import chat, leads, usage
 from avatars.auth import verify_jwt
 from avatars.http import HTTPException
 
-PUBLIC_ROUTES = {"/health", "/v2/get-data-lead", "/v2/add-lead", "/v2/fetch-lead-data", "/v2/chat"}
+PUBLIC_ROUTES = {"/health", "/v2/get-data-lead", "/v2/add-lead", "/v2/chat"}
 
 # (method, path) -> handler(ctx, params, body, headers)
 ROUTES = {
@@ -23,7 +23,21 @@ def dispatch(ctx, method, path, params=None, body=None, headers=None):
     handler = ROUTES.get((method, path))
     if handler is None:
         raise HTTPException(404, "Not found")
+    caller = None
     if path not in PUBLIC_ROUTES:
-        verify_jwt(headers)
-    forwarded = {"x-request-id": headers.get("x-request-id", "-")}
-    return handler(ctx, params or {}, body, forwarded)
+        caller = verify_jwt(headers)
+
+    params = params or {}
+    # Lead records contain personal data: authentication alone is not enough;
+    # the requested owner must match the authenticated caller.
+    if path == "/v2/fetch-lead-data" and params.get("user_id") != caller:
+        raise HTTPException(403, "Token does not belong to this user")
+
+    # Normalize incoming header names and forward only headers services need.
+    normalized_headers = {str(k).lower(): v for k, v in headers.items()}
+    forwarded = {
+        "x-request-id": normalized_headers.get("x-request-id", "-"),
+    }
+    if "authorization" in normalized_headers:
+        forwarded["Authorization"] = normalized_headers["authorization"]
+    return handler(ctx, params, body, forwarded)

@@ -5,6 +5,6 @@ import math
 
 def count_tokens(messages):
     total = 0
-    for i in range(len(messages) - 1):
-        total += math.ceil(len(messages[i].split()) * 1.3)
+    for message in messages:
+        total += math.ceil(len(message.split()) * 1.3)
     return total
